@@ -11,6 +11,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Rivet = require(ReplicatedStorage.Rivet)
 local Network = require(ReplicatedStorage.Rivet.Network)
+local Surfaces = require(ReplicatedStorage.Rivet.Surfaces)
 
 local Fixtures = script.Parent.Fixtures
 local TestState = require(Fixtures.TestState)
@@ -76,6 +77,27 @@ return function()
 			local inventory = Rivet:Get("Inventory")
 
 			expect(inventory.Surfaces.Shared.CanStack.Name).to.equal("CanStack")
+		end)
+
+		it("rejects invalid Unreliable options", function()
+			local cases: { { Kind: string, Unreliable: unknown, Error: string } } = {
+				{ Kind = "Query", Unreliable = true, Error = "Query cannot define Unreliable" },
+				{ Kind = "Action", Unreliable = "true", Error = "Unreliable must be a boolean" },
+			}
+
+			for _, case in ipairs(cases) do
+				local success, message = pcall(function()
+					Surfaces.Normalize({
+						Surfaces = {
+							Client = { Update = case },
+						},
+					}, "Example", "Example")
+				end)
+
+				expect(success).to.equal(false)
+				expectMessageContains(message, "Client.Update")
+				expectMessageContains(message, case.Error)
+			end
 		end)
 
 		it("rejects unknown surface kinds clearly", function()
@@ -156,6 +178,73 @@ return function()
 			assert(unitFolder ~= nil, "Expected Inventory remote folder")
 
 			expect(unitFolder:FindFirstChild("CanStack")).to.equal(nil)
+		end)
+
+		it("dispatches an unreliable Action with the same argument contract", function()
+			startWithRoot(Fixtures.Surfaces.Units)
+
+			local inventory = Rivet:Get("Inventory")
+			local player = fakePlayer()
+			local remote = getRemote("Inventory", "UpdateAim")
+			assert(remote:IsA("UnreliableRemoteEvent"))
+			local direction = Vector3.new(1, 0, 0)
+
+			expect(inventory.Surfaces.Client.UpdateAim.Kind).to.equal("Action")
+			expect(inventory.Surfaces.Client.UpdateAim.Unreliable).to.equal(true)
+
+			local success, message = pcall(Network.DispatchActionForTest, remote, player, "bad aim")
+			expect(success).to.equal(false)
+			expectMessageContains(message, "Rivet contract failed")
+			expect(TestState.LastPlayer).to.equal(nil)
+
+			Network.DispatchActionForTest(remote, player, direction)
+			expect(TestState.LastPlayer).to.equal(player)
+			expect(TestState.LastArgs[1]).to.equal(direction)
+		end)
+
+		it("fires an unreliable Signal with the same payload contract", function()
+			startWithRoot(Fixtures.Surfaces.Units)
+
+			local inventory = Rivet:Get("Inventory")
+			local remote = getRemote("Inventory", "AimMarker")
+			assert(remote:IsA("UnreliableRemoteEvent"))
+			local signal = (inventory.Client :: any).AimMarker
+			local player = fakePlayer()
+			local direction = Vector3.new(1, 0, 0)
+			local calls = {}
+
+			expect(inventory.Surfaces.Client.AimMarker.Kind).to.equal("Signal")
+			expect(inventory.Surfaces.Client.AimMarker.Unreliable).to.equal(true)
+
+			Network.SetTestSignalSink(remote, function(methodName, signalPlayer, args)
+				table.insert(calls, {
+					Method = methodName,
+					Player = signalPlayer,
+					Payload = args[1],
+				})
+			end)
+
+			local success, message = pcall(function()
+				signal:FireAll("bad aim")
+			end)
+			expect(success).to.equal(false)
+			expectMessageContains(message, "Rivet contract failed")
+			expect(#calls).to.equal(0)
+
+			signal:Fire(player, direction)
+			signal:FireAll(direction)
+			signal:FireExcept(player, direction)
+
+			expect(#calls).to.equal(3)
+			expect(calls[1].Method).to.equal("Fire")
+			expect(calls[1].Player).to.equal(player)
+			expect(calls[2].Method).to.equal("FireAll")
+			expect(calls[2].Player).to.equal(nil)
+			expect(calls[3].Method).to.equal("FireExcept")
+			expect(calls[3].Player).to.equal(player)
+			for _, call in ipairs(calls) do
+				expect(call.Payload).to.equal(direction)
+			end
 		end)
 
 		it("client Query reaches server method and passes Player", function()

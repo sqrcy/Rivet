@@ -98,6 +98,43 @@ self.Client.ItemAdded:FireAll("Sword")
 self.Client.ItemAdded:FireExcept(player, "Sword")
 ```
 
+## Unreliable Events
+
+Actions and Signals send without waiting for a reply. They use an ordered,
+reliable `RemoteEvent` by default. Add `Unreliable = true` to an expanded Action
+or Signal to use Roblox's `UnreliableRemoteEvent`.
+
+```lua
+Effects.Surfaces = {
+	Client = {
+		UpdateAim = {
+			Kind = "Action",
+			Unreliable = true,
+			Args = { "Vector3" },
+		},
+		SparkSpawned = {
+			Kind = "Signal",
+			Unreliable = true,
+			Payload = { "Vector3" },
+		},
+	},
+}
+```
+
+Call `Effects:UpdateAim(direction)` on the client as usual. The server handles
+it in `Effects:UpdateAim(player, direction)`. For `SparkSpawned`, the server can
+call `self.Client.SparkSpawned:FireAll(position)` and clients can subscribe with
+`Effects.SparkSpawned:Connect(callback)`. Contracts and codecs work with either
+transport.
+
+Use unreliable delivery for replaceable updates and transient effects. Messages
+can arrive out of order or be dropped, including when the encoded payload
+exceeds 1,000 bytes. Use reliable delivery for inventory updates and other
+state changes that must arrive. Queries wait for a server response and support
+only the `RemoteFunction` transport.
+
+[Roblox UnreliableRemoteEvent reference](https://create.roblox.com/docs/reference/engine/classes/UnreliableRemoteEvent)
+
 ## Client Lookup
 
 Client code uses the same `Rivet.Get` shape:

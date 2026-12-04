@@ -63,7 +63,8 @@ GetItems = {
 }
 ```
 
-Use the expanded form when you want contracts later.
+Use the expanded form to add contracts or opt an Action or Signal into
+[unreliable delivery](networking.md#unreliable-events).
 
 ## Choosing a Kind
 

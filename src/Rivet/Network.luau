@@ -11,6 +11,13 @@
 local Types = require(script.Parent.Types)
 local Internal = require(script.Parent.Types.Internal)
 
+type EventRemote = RemoteEvent | UnreliableRemoteEvent
+type EventSender = {
+	FireClient: (self: EventSender, player: Player, ...unknown) -> (),
+	FireAllClients: (self: EventSender, ...unknown) -> (),
+	FireServer: (self: EventSender, ...unknown) -> (),
+}
+
 type RemoteSurfaceBinding = {
 	Record: Types.UnitRecord,
 	Surface: Types.SurfaceRecord,
@@ -41,9 +48,9 @@ local PAYLOAD_FOLDER_NAME = "Payload"
 
 -- State
 
-local testSignalSinks: { [RemoteEvent]: SignalSink } = {}
+local testSignalSinks: { [EventRemote]: SignalSink } = {}
 local testQueryDispatchers: { [RemoteFunction]: QueryDispatcher } = {}
-local testActionDispatchers: { [RemoteEvent]: ActionDispatcher } = {}
+local testActionDispatchers: { [EventRemote]: ActionDispatcher } = {}
 local testRemoteBindings: { [Instance]: RemoteSurfaceBinding } = {}
 local debugNetwork: DebugNetworkState? = nil
 
@@ -187,10 +194,7 @@ local function readReturnContract(parent: Instance?): string?
 	return (returns :: StringValue).Value
 end
 
-local function readSurfaceContracts(
-	remote: Instance,
-	surface: Types.SurfaceRecord
-): Types.SurfaceRecord
+local function readClientSurface(remote: Instance, kind: Types.SurfaceKind): Types.SurfaceRecord
 	local folder = remote:FindFirstChild(CONTRACTS_FOLDER_NAME)
 
 	if folder ~= nil and not folder:IsA("Folder") then
@@ -198,9 +202,10 @@ local function readSurfaceContracts(
 	end
 
 	return {
-		Name = surface.Name,
-		Kind = surface.Kind,
-		Scope = surface.Scope,
+		Name = remote.Name,
+		Kind = kind,
+		Scope = "Client",
+		Unreliable = if remote:IsA("UnreliableRemoteEvent") then true else nil,
 		Args = readContractList(folder, ARGS_FOLDER_NAME),
 		Returns = readReturnContract(folder),
 		Payload = readContractList(folder, PAYLOAD_FOLDER_NAME),
@@ -218,12 +223,13 @@ local function createRemote(unitFolder: Folder, surface: Types.SurfaceRecord): I
 
 	if surface.Kind == "Query" then
 		remote = Instance.new("RemoteFunction")
+	elseif surface.Unreliable then
+		remote = Instance.new("UnreliableRemoteEvent")
 	else
 		remote = Instance.new("RemoteEvent")
 	end
 
 	remote.Name = surface.Name
-	remote.Parent = unitFolder
 	setKind(remote, surface.Kind)
 	setContracts(remote, surface)
 
@@ -236,6 +242,11 @@ end
 
 local function unpackArgs(args: Types.ValueTuple): ...unknown
 	return table.unpack(args, 1, args.n)
+end
+
+local function eventSender(remote: EventRemote): EventSender
+	-- Both Roblox classes expose these methods, but Luau treats their self types separately.
+	return (remote :: unknown) :: EventSender
 end
 
 local function resetTestDispatchers()
@@ -391,7 +402,7 @@ end
 local function installAction(
 	record: Types.UnitRecord,
 	surface: Types.SurfaceRecord,
-	remote: RemoteEvent
+	remote: EventRemote
 )
 	local method = record.Unit[surface.Name] :: Internal.DynamicFunction
 
@@ -433,8 +444,9 @@ end
 local function installSignal(
 	record: Types.UnitRecord,
 	surface: Types.SurfaceRecord,
-	remote: RemoteEvent
+	remote: EventRemote
 )
+	local sender = eventSender(remote)
 	local client = record.Unit.Client
 
 	if client == nil then
@@ -491,15 +503,15 @@ local function installSignal(
 		end
 
 		if methodName == "Fire" then
-			remote:FireClient(player :: Player, unpackArgs(encodedPayload))
+			sender:FireClient(player :: Player, unpackArgs(encodedPayload))
 		elseif methodName == "FireAll" then
-			remote:FireAllClients(unpackArgs(encodedPayload))
+			sender:FireAllClients(unpackArgs(encodedPayload))
 		else
 			local exceptPlayer = player :: Player
 
 			for _, currentPlayer in ipairs(Players:GetPlayers()) do
 				if currentPlayer ~= exceptPlayer then
-					remote:FireClient(currentPlayer, unpackArgs(encodedPayload))
+					sender:FireClient(currentPlayer, unpackArgs(encodedPayload))
 				end
 			end
 		end
@@ -546,22 +558,7 @@ local function createClientProxy(unitFolder: Folder): Types.UnitContext
 			continue
 		end
 
-		local surfaceKind: Types.SurfaceKind
-
-		if kind == "Query" then
-			surfaceKind = "Query"
-		elseif kind == "Action" then
-			surfaceKind = "Action"
-		else
-			surfaceKind = "Signal"
-		end
-
-		local baseSurface: Types.SurfaceRecord = {
-			Name = child.Name,
-			Kind = surfaceKind,
-			Scope = "Client",
-		}
-		local surface = readSurfaceContracts(child, baseSurface)
+		local surface = readClientSurface(child, kind :: Types.SurfaceKind)
 
 		proxy.Surfaces.Client[child.Name] = surface
 
@@ -587,7 +584,7 @@ local function createClientProxy(unitFolder: Folder): Types.UnitContext
 				)
 			end
 		elseif kind == "Action" then
-			local remote = child :: RemoteEvent
+			local sender = eventSender(child :: EventRemote)
 			proxy[child.Name] = function(_self: unknown, ...: unknown)
 				local encodedArgs = Codec.EncodeTuple(
 					proxy.Id,
@@ -598,10 +595,10 @@ local function createClientProxy(unitFolder: Folder): Types.UnitContext
 					"client"
 				)
 
-				remote:FireServer(unpackArgs(encodedArgs))
+				sender:FireServer(unpackArgs(encodedArgs))
 			end
 		else
-			local remote = child :: RemoteEvent
+			local remote = child :: EventRemote
 			proxy[child.Name] = {
 				Connect = function(
 					_self: unknown,
@@ -675,10 +672,12 @@ function Network.Setup(runtime: Types.Runtime, registry: Types.Registry, config:
 				if surface.Kind == "Query" then
 					installQuery(record, surface, remote :: RemoteFunction)
 				elseif surface.Kind == "Action" then
-					installAction(record, surface, remote :: RemoteEvent)
+					installAction(record, surface, remote :: EventRemote)
 				else
-					installSignal(record, surface, remote :: RemoteEvent)
+					installSignal(record, surface, remote :: EventRemote)
 				end
+
+				remote.Parent = unitFolder
 			end
 		end
 	elseif remoteRoot ~= nil then
@@ -698,7 +697,7 @@ end
 --[=[
 	Internal test support for Open Cloud runs without live clients.
 ]=]
-function Network.SetTestSignalSink(remote: RemoteEvent, sink: SignalSink?)
+function Network.SetTestSignalSink(remote: EventRemote, sink: SignalSink?)
 	if sink == nil then
 		testSignalSinks[remote] = nil
 	else
@@ -748,7 +747,7 @@ end
 --[=[
 	Internal test support for Open Cloud runs without live clients.
 ]=]
-function Network.DispatchActionForTest(remote: RemoteEvent, player: Player, ...: unknown)
+function Network.DispatchActionForTest(remote: EventRemote, player: Player, ...: unknown)
 	local dispatch = testActionDispatchers[remote]
 
 	if dispatch == nil then

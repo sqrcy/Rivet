@@ -53,6 +53,7 @@ export type SurfaceScope = "Client" | "Shared"
 
 export type SurfaceDefinition = {
 	Kind: SurfaceKind,
+	Unreliable: boolean?,
 	Args: { string }?,
 	Returns: string?,
 	Payload: { string }?,
@@ -62,6 +63,7 @@ export type SurfaceRecord = {
 	Name: string,
 	Kind: SurfaceKind,
 	Scope: SurfaceScope,
+	Unreliable: boolean?,
 	Args: { string }?,
 	Returns: string?,
 	Payload: { string }?,

@@ -27,8 +27,19 @@ Inventory.Surfaces = {
 		GetItems = "Query",
 		EquipItem = {
 			Kind = "Action",
+			Unreliable = false,
 		},
 		ItemAdded = "Signal",
+		UpdateAim = {
+			Kind = "Action",
+			Unreliable = true,
+			Args = { "Vector3" },
+		},
+		AimMarker = {
+			Kind = "Signal",
+			Unreliable = true,
+			Payload = { "Vector3" },
+		},
 	},
 	Shared = {
 		"CanStack",
@@ -50,6 +61,11 @@ function Inventory.EquipItem(_self: UnitContext, player: Player, itemId: string)
 	TestState.LastPlayer = player
 	TestState.LastArgs = { itemId }
 	TestState.Push("Inventory.EquipItem")
+end
+
+function Inventory.UpdateAim(_self: UnitContext, player: Player, direction: Vector3)
+	TestState.LastPlayer = player
+	TestState.LastArgs = { direction }
 end
 
 function Inventory.CanStack(_self: UnitContext, itemId: string): boolean

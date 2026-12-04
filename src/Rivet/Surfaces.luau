@@ -25,6 +25,7 @@ local SUPPORTED_CLIENT_KINDS = {
 
 type ParsedClientSurface = {
 	Kind: Types.SurfaceKind,
+	Unreliable: boolean?,
 	Args: { string }?,
 	Returns: string?,
 	Payload: { string }?,
@@ -120,11 +121,23 @@ local function parseClientSurface(
 			end
 
 			local owner = `Unit "{unitId}" Client.{surfaceName}`
+			local unreliable = raw.Unreliable
+
+			if unreliable ~= nil then
+				if kind == "Query" then
+					error(`Rivet invalid surface. {owner} Query cannot define Unreliable`, 3)
+				end
+
+				if type(unreliable) ~= "boolean" then
+					error(`Rivet invalid surface. {owner} Unreliable must be a boolean`, 3)
+				end
+			end
 
 			assertNoUnsupportedContractFields(unitId, surfaceName, kind, raw)
 
 			return {
 				Kind = kind,
+				Unreliable = if unreliable == true then true else nil,
 				Args = Contracts.NormalizeTuple(`{owner} Args`, raw.Args),
 				Returns = Contracts.NormalizeSingle(`{owner} Returns`, raw.Returns),
 				Payload = Contracts.NormalizeTuple(`{owner} Payload`, raw.Payload),
@@ -197,6 +210,7 @@ local function parseClientSurfaces(
 			Name = surfaceName,
 			Kind = parsed.Kind,
 			Scope = "Client",
+			Unreliable = parsed.Unreliable,
 			Args = parsed.Args,
 			Returns = parsed.Returns,
 			Payload = parsed.Payload,

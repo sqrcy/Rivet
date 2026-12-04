@@ -5,7 +5,7 @@ description: Understand how Rivet turns Client surfaces into Roblox remotes, pro
 
 # Networking
 
-Rivet networking is generated from Client surfaces. You describe the public network boundary in the Unit, and Rivet creates the RemoteFunctions, RemoteEvents, server dispatchers, client proxies, signal helpers, contract checks, codec transforms, debug hooks, and metadata folders needed to make that surface callable.
+Rivet networking is generated from Client surfaces. You describe the public network boundary in the Unit, and Rivet creates the Roblox remotes, server dispatchers, client proxies, signal helpers, contract checks, codec transforms, debug hooks, and metadata folders needed to make that surface callable.
 
 The important rule is simple: **only declared Client surfaces are reachable from the client**.
 
@@ -172,6 +172,33 @@ Signal dispatch flow:
 :::tip[Signal names should sound like events]
 `ItemAdded`, `CoinsChanged`, `RoundStarted`, and `QuestCompleted` read well as events. `GetItems` and `EquipItem` read like methods and should usually be Query or Action surfaces.
 :::
+
+## Unreliable Events
+
+Actions and Signals send without waiting for a reply. They use an ordered, reliable `RemoteEvent` by default. Add `Unreliable = true` to an expanded Action or Signal to use Roblox's `UnreliableRemoteEvent`.
+
+```lua title="Server Unit"
+Effects.Surfaces = {
+	Client = {
+		UpdateAim = {
+			Kind = "Action",
+			Unreliable = true,
+			Args = { "Vector3" },
+		},
+		SparkSpawned = {
+			Kind = "Signal",
+			Unreliable = true,
+			Payload = { "Vector3" },
+		},
+	},
+}
+```
+
+The client calls `Effects:UpdateAim(direction)` and the server handles it in `Effects:UpdateAim(player, direction)`. The server can send `self.Client.SparkSpawned:FireAll(position)` to clients listening with `Effects.SparkSpawned:Connect(callback)`. Contracts, codecs, and the Signal helpers work with either transport.
+
+Use unreliable delivery for replaceable updates and transient effects. Messages can arrive out of order or be dropped, including when the encoded payload exceeds 1,000 bytes. Use reliable delivery for inventory updates and other state changes that must arrive. Queries wait for a response over `RemoteFunction`.
+
+[Roblox UnreliableRemoteEvent reference](https://create.roblox.com/docs/reference/engine/classes/UnreliableRemoteEvent)
 
 ## Server Method Signatures
 

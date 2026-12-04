@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Added opt-in unreliable delivery for client Actions and Signals with
+  `Unreliable = true`. Rivet uses Roblox's `UnreliableRemoteEvent` and
+  retains the usual surface methods, contracts, and codecs.
+- Actions and Signals use reliable delivery by default.
+
 ## 1.0.2
 
 - Fixed unit discovery registering child ModuleScripts as units. Discovery now

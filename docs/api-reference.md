@@ -235,6 +235,14 @@ Client sends work to the server without waiting for a return value.
 
 Server sends an event to clients.
 
+## Transport Options
+
+### `Unreliable`
+
+Optional boolean on expanded Client Actions and Signals. Set it to `true` to
+use `UnreliableRemoteEvent`. Normalized surfaces on the server and client expose
+`Unreliable = true` for unreliable events. Read about [unreliable delivery](networking.md#unreliable-events).
+
 ## Contract Fields
 
 ### `Args`
@@ -298,7 +306,7 @@ ReplicatedStorage
 ```
 
 Query surfaces use `RemoteFunction`. Action and Signal surfaces use
-`RemoteEvent`.
+`RemoteEvent` by default and `UnreliableRemoteEvent` when `Unreliable = true`.
 
 Previous: [Errors](errors.md)  
 Back to [Docs Index](index.md)
